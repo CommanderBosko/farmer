@@ -39,7 +39,11 @@ Before changing anything, list every file you'll need and read them in one pass.
 python main.py
 ```
 
-No build, lint, or test tooling exists. This is a procedural Python script.
+No build or lint tooling. Offline tests run against a fake game API (they catch coding errors, not game behaviour):
+
+```bash
+python3 -m unittest discover -s tests
+```
 
 ## Architecture
 
@@ -47,7 +51,11 @@ This is a farming automation bot for a game. The game injects its own API at run
 
 ### Files
 
-- `main.py` — all logic; entry point is the bottom of the file
+- `main.py` — unlock steering, crop farming; entry point is the bottom of the file
+- `dlc.py` — DLC ("Miner Was Replaced") glue: dispatch, prerequisites (Bamboo needs Rice, Iron needs Coal), time estimates used to rank unlocks, stall watchdog
+- `mine_common.py`, `mine_ore.py` (Block/Coal/Iron/Quartz), `farm_rice.py`, `farm_bamboo.py`, `mine_mushroom.py`, `mine_dynamite.py` — one routine per mining resource; each call is one attempt and ends with `clear()`
+- `tests/` — offline tests and the fake game API
+- `sync_save.py` — copies repo files into the game save; a new file needs `--add` and a save reload
 - `config.py` — user-tunable knobs (see below)
 - `original-main.py` — backup of the pre-refactor version
 
@@ -87,6 +95,11 @@ This is a farming automation bot for a game. The game injects its own API at run
 | `MIN_CACTUS_FOR_BONES` | Cactus reserve required before a bones run (apples cost 64 Cactus each); default 100 000 |
 | `BONES_LOOP_INTERVAL` | Throttle: run bones at most once per this many outer loops (default 10) |
 | `BONES_TARGET_TAIL` | Target snake tail length (= apples eaten) per bones run; `farm_bones()` counts apples via `measure()` on the safe cycle and `bones_step()` cashes out at *exactly* this length; bones ≈ ~40×·`tail²` (≈32M at 900); self-collision is live-confirmed at tail ~1023 (the 1024-tile field), so keep under ~950 — a collision halts the whole bot (default 900) |
+| `BAMBOO_DRONES` | Drones for a surface Bamboo round, 16 plants each; capped to 32 (default `32`) |
+| `DLC_BLOCKED` | Unlocks never bought or worked toward (default `["Explosive_Drill"]`) |
+| `IRON_COAL_FLOOR` | Farm Coal before Iron below this stock (default 25) |
+| `DLC_STALL_SECONDS` / `DLC_STALL_COOLDOWN` | Skip a mining resource for the cooldown after this many game seconds without gain (1200 / 3600) |
+| `DLC_CARROT_FLOOR` / `DLC_PUMPKIN_FLOOR` / `DLC_GOLD_FLOOR` | Base stocks kept up while mining unlocks remain (1000000 / 500000 / 100000) |
 
 ### Crop farming strategies (inside `farm()`)
 

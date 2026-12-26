@@ -35,6 +35,7 @@ BOTTOM = '''# --- Steady-state no-starvation benchmark (generated; edit gen_benc
 # behind unlocks that the simulate() snapshot can't always convey, so they error
 # in-sim. loop_counter needs no unlock.
 MAX_LOOPS = 20
+dlc_enabled = False  # the bench checks base-resource starvation only
 
 clear()
 # change_hat() is intentionally omitted: hats are NOT part of the Unlocks enum,
@@ -85,39 +86,12 @@ while loop_counter < MAX_LOOPS:
     auto_unlocks()
     crop_choice = plant_decision()
 
-    if crop_choice == Items.Cactus:
-        farm_cactus()
-    elif crop_choice == Items.Weird_Substance:
-        farm_maze()
-    elif crop_choice == Items.Power:
-        farm_sunflower()
-    elif crop_choice == Items.Bone:
+    if crop_choice == Items.Bone:
         # Bones can't be farmed in-sim (the dino hat errors); skip but advance the
         # throttle so the rest of the rotation still runs. Validate bones LIVE.
         last_bones_loop = loop_counter
     else:
-        world_size = get_world_size()
-        num_drones = min(config.NUM_DRONES, world_size)
-        if num_drones > 1:
-            base = world_size // num_drones
-            remainder = world_size % num_drones
-            drones = []
-            cur = 0
-            for i in range(num_drones - 1):
-                if i < remainder:
-                    width = base + 1
-                else:
-                    width = base
-                drones.append(spawn_drone(farm_grid, crop_choice, cur, cur + width))
-                cur = cur + width
-            farm_grid(crop_choice, cur, world_size)
-            for d in drones:
-                wait_for(d)
-        else:
-            farm_grid(crop_choice, 0, world_size)
-
-        if crop_choice == Items.Pumpkin:
-            harvest()
+        run_choice(crop_choice)
 
 update_amounts()
 bones = num_items(Items.Bone)

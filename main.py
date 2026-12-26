@@ -1,4 +1,5 @@
 import config
+import dlc
 
 # --- Configuration ---
 FOCUS_CROP_MAP = {
@@ -10,6 +11,14 @@ FOCUS_CROP_MAP = {
 	"Maze": Items.Gold,
 	"Sunflower": Items.Power,
 	"Bones": Items.Bone,
+	"Block": Items.Block,
+	"Coal": Items.Coal,
+	"Iron": Items.Iron,
+	"Quartz": Items.Quartz,
+	"Rice": Items.Rice,
+	"Mushroom": Items.Mushroom,
+	"Dynamite": Items.Dynamite,
+	"Bamboo": Items.Bamboo,
 }
 
 # config.COMPANION_CROP -> the primary plant we harvest for that resource. Only these
@@ -35,6 +44,8 @@ gold = 0
 bones = 0
 loop_counter = 0 # New: Global counter for loop iterations
 last_bones_loop = 0 # Loop index of the last bones run (throttle for farm_bones)
+dlc_enabled = True # Mining unlocks are pursued; the bench sets this False
+next_shortfall = 0 # Amount missing of the current bottleneck, set by get_next_unlock()
 
 # Bone snake state: tail length (= apples eaten) and the current apple position,
 # updated per move by bones_step() so farm_bones() can stop at an exact tail length.
@@ -53,6 +64,14 @@ ITEM_NAMES = {
 	Items.Power: "Power",
 	Items.Gold: "Gold",
 	Items.Bone: "Bones",
+	Items.Block: "Block",
+	Items.Coal: "Coal",
+	Items.Iron: "Iron",
+	Items.Quartz: "Quartz",
+	Items.Rice: "Rice",
+	Items.Mushroom: "Mushroom",
+	Items.Dynamite: "Dynamite",
+	Items.Bamboo: "Bamboo",
 }
 # New: Map Unlocks enum to readable names
 UNLOCK_NAMES = {
@@ -124,33 +143,67 @@ def get_amount(item):
 		return gold
 	if item == Items.Bone:
 		return bones
-	return 0
+	return num_items(item) # everything else (mining resources) is read live
+
+def is_blocked(u):
+	return str(u)[8:] in config.DLC_BLOCKED
+
+def needs_dlc(cost):
+	for item in cost:
+		if dlc.is_dlc(item):
+			return True
+	return False
+
+def dlc_unlocks_remain():
+	for u in Unlocks:
+		cost = get_cost(u)
+		if cost and not is_blocked(u) and needs_dlc(cost):
+			return True
+	return False
 
 def get_next_unlock():
-	# The unlock we're progressing toward = the non-maxed unlock closest to affordable
-	# (smallest bottleneck shortfall across its cost items). Iterates every Unlocks entry
-	# so it handles multi-resource and bones-cost unlocks correctly. Returns
-	# (name, bottleneck_item): name is the unlock with the "Unlocks." prefix stripped,
-	# bottleneck_item is the cost item we're most short of (the thing to farm next for it).
-	# Returns (None, None) when every unlock is maxed.
+	# The unlock we're progressing toward = the reachable, non-maxed unlock that needs
+	# the least farming time (dlc.seconds_for each missing item). Returns
+	# (name, bottleneck_item) with the "Unlocks." prefix stripped, the bottleneck being
+	# the item that takes longest, and stores its missing amount in next_shortfall.
+	# Returns (None, None) when nothing is left to work toward.
+	global next_shortfall
 	best_name = None
 	best_item = None
 	best_short = 0
+	best_seconds = 0
 	for u in Unlocks:
 		cost = get_cost(u)
-		if not cost:
-			continue  # maxed: no next level
+		if not cost or is_blocked(u):
+			continue  # maxed, or on the agreed blocked list
+		if not dlc_enabled and needs_dlc(cost):
+			continue
 		short = 0
 		short_item = None
+		slowest = 0
+		total = 0
+		usable = True
 		for item in cost:
 			gap = cost[item] - get_amount(item)
-			if gap > short:
-				short = gap
-				short_item = item
-		if best_name == None or short < best_short:
+			if gap > 0:
+				if not dlc.can_farm(item) or dlc.is_stalled(dlc.resolve(item, gap)):
+					usable = False
+				seconds = dlc.seconds_for(item, gap)
+				total += seconds
+				if seconds > slowest:
+					slowest = seconds
+					short = gap
+					short_item = item
+		# short == 0: already affordable, so auto_unlocks() handles it. If unlock()
+		# refused it, steering at it would freeze all progress.
+		if not usable or short == 0:
+			continue
+		if best_name == None or total < best_seconds:
+			best_seconds = total
 			best_short = short
 			best_name = str(u)[8:]  # drop the "Unlocks." prefix
 			best_item = short_item
+	next_shortfall = best_short
 	return best_name, best_item
 
 def plant_decision():
@@ -168,7 +221,10 @@ def plant_decision():
 		return crop_to_plant
 
 	if config.FOCUS_CROP and config.FOCUS_CROP in FOCUS_CROP_MAP:
-		return FOCUS_CROP_MAP[config.FOCUS_CROP] # Focus mode bypasses stock checks
+		focus = FOCUS_CROP_MAP[config.FOCUS_CROP]
+		if dlc.is_dlc(focus):
+			return dlc.resolve(focus, 0) # no Rice, no Bamboo: prerequisites still apply
+		return focus # Focus mode bypasses stock checks
 
 	# Energy floor (always first): power doubles drone speed, so keep it topped up to
 	# MIN_POWER_STOCK before anything else. Guard with a carrot buffer so sunflower mode
@@ -182,6 +238,18 @@ def plant_decision():
 		if weird_substance >= n_substance:
 			return Items.Gold
 
+	# While mining unlocks remain, keep base stocks healthy: mining takes long stretches
+	# away from the farm.
+	if dlc_enabled and dlc_unlocks_remain():
+		if carrot < config.DLC_CARROT_FLOOR:
+			return check_stock(Items.Carrot)
+		if pumpkin < config.DLC_PUMPKIN_FLOOR:
+			return check_stock(Items.Pumpkin)
+		if gold < config.DLC_GOLD_FLOOR and num_unlocked(Unlocks.Mazes) > 0:
+			n_substance = get_world_size() * 2 ** (num_unlocked(Unlocks.Mazes) - 1)
+			if weird_substance >= n_substance:
+				return Items.Gold
+
 	# Steer toward the next unlock: farm ONLY the resource it's most short of, so all
 	# effort goes to the upgrade we're chasing (matches the "for Unlock:" status line).
 	# No throttling and no balancing while unlocks remain - balancing is the post-unlock
@@ -194,7 +262,9 @@ def plant_decision():
 	# When all unlocks are maxed, get_next_unlock() returns (None, None) -> pure balance.
 	unlock_name, target_item = get_next_unlock()
 	if target_item != None:
-		if target_item == Items.Bone:
+		if dlc.is_dlc(target_item):
+			return dlc.resolve(target_item, next_shortfall)
+		elif target_item == Items.Bone:
 			if num_unlocked(Unlocks.Dinosaurs) > 0:
 				if cactus < config.MIN_CACTUS_FOR_BONES:
 					return check_stock(Items.Cactus)
@@ -268,11 +338,13 @@ def auto_unlocks():
 	# empty dict once maxed), so this both closes the Polyculture/Top_Hat/Remains gap and
 	# keeps repeatable unlocks leveling. update_amounts() resyncs after each purchase.
 	for u in Unlocks:
+		if is_blocked(u):
+			continue
 		cost = get_cost(u)
 		if can_afford(cost):
-			unlock(u)
-			print("Unlocked " + str(u))
-			update_amounts()
+			if unlock(u):
+				print("Unlocked " + str(u))
+				update_amounts()
 
 def update_amounts():
 	global hay
@@ -1099,6 +1171,55 @@ def companion_should_chain():
 			count += 1
 	return count >= 2
 
+def run_choice(crop_choice):
+	# Farm one round of whatever plant_decision() picked. Shared with the bench twin.
+	global last_bones_loop
+	if dlc.is_dlc(crop_choice):
+		amount = next_shortfall
+		if config.FOCUS_CROP:
+			amount = 0  # focus mode: a full round, not tied to any unlock
+		dlc.run(crop_choice, amount)
+	elif crop_choice == Items.Cactus:
+		farm_cactus()
+	elif crop_choice == Items.Gold:
+		farm_maze()
+	elif crop_choice == Items.Power:
+		farm_sunflower()
+	elif crop_choice == Items.Bone:
+		farm_bones()
+		last_bones_loop = loop_counter
+	elif config.COMPANION_AUTO and is_companion_crop(crop_choice) and companion_favorable():
+		# Auto companion farming for a Hay/Wood/Carrot goal (single-drone, ×multiplier).
+		# This sits AFTER plant_decision()'s energy floor + prereq gating, so the goal was
+		# already chosen normally; only the farming METHOD changes. Method is cost-driven.
+		if companion_should_chain():
+			farm_companion_chain(companion_entity_for(crop_choice))
+		else:
+			farm_companion(companion_entity_for(crop_choice))
+	else:
+		world_size = get_world_size()
+		num_drones = min(config.NUM_DRONES, world_size)
+		if num_drones > 1:
+			base = world_size // num_drones
+			remainder = world_size % num_drones
+			drones = []
+			cur = 0
+			for i in range(num_drones - 1):
+				if i < remainder:
+					width = base + 1
+				else:
+					width = base
+				drones.append(spawn_drone(farm_grid, crop_choice, cur, cur + width))
+				cur = cur + width
+			farm_grid(crop_choice, cur, world_size)
+			for d in drones:
+				wait_for(d)
+		else:
+			farm_grid(crop_choice, 0, world_size)
+
+		if crop_choice == Items.Pumpkin:
+			harvest()
+
 # --- Main Execution ---
 
 clear()
@@ -1148,43 +1269,4 @@ while True:
 		quick_print('--------------------------------------------------------------------')
 
 
-	if crop_choice == Items.Cactus:
-		farm_cactus()
-	elif crop_choice == Items.Gold:
-		farm_maze()
-	elif crop_choice == Items.Power:
-		farm_sunflower()
-	elif crop_choice == Items.Bone:
-		farm_bones()
-		last_bones_loop = loop_counter
-	elif config.COMPANION_AUTO and is_companion_crop(crop_choice) and companion_favorable():
-		# Auto companion farming for a Hay/Wood/Carrot goal (single-drone, ×multiplier).
-		# This sits AFTER plant_decision()'s energy floor + prereq gating, so the goal was
-		# already chosen normally; only the farming METHOD changes. Method is cost-driven.
-		if companion_should_chain():
-			farm_companion_chain(companion_entity_for(crop_choice))
-		else:
-			farm_companion(companion_entity_for(crop_choice))
-	else:
-		world_size = get_world_size()
-		num_drones = min(config.NUM_DRONES, world_size)
-		if num_drones > 1:
-			base = world_size // num_drones
-			remainder = world_size % num_drones
-			drones = []
-			cur = 0
-			for i in range(num_drones - 1):
-				if i < remainder:
-					width = base + 1
-				else:
-					width = base
-				drones.append(spawn_drone(farm_grid, crop_choice, cur, cur + width))
-				cur = cur + width
-			farm_grid(crop_choice, cur, world_size)
-			for d in drones:
-				wait_for(d)
-		else:
-			farm_grid(crop_choice, 0, world_size)
-
-		if crop_choice == Items.Pumpkin:
-			harvest()
+	run_choice(crop_choice)

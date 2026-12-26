@@ -122,6 +122,9 @@ MIN_WATER_LEVEL = 0.5
 # Maze parallelism is controlled separately by MAZE_DRONES (below), not this.
 NUM_DRONES = 32
 
+# Drones for a surface Bamboo round (DLC): each tends 16 plants. Capped to 32.
+BAMBOO_DRONES = 32
+
 # --- Maze (Gold) parallelism ---
 # Number of solver drones for a gold/maze run, spread evenly around the field edge
 # BEFORE the maze is grown (walls would block placement afterwards). All of them
@@ -134,3 +137,21 @@ NUM_DRONES = 32
 # perimeter length; falls back to single-drone when world size < 2. A value of 4
 # reproduces the original four-corner placement. Mechanics verified live 2026-06-19.
 MAZE_DRONES = 32
+
+# --- DLC mining module ("Miner Was Replaced") ---
+# Unlocks the bot never buys or works toward (agreed 2026-11-20: Explosive_Drill costs
+# 120,000 Mushroom + 12,000,000 Dynamite). Names without the "Unlocks." prefix.
+DLC_BLOCKED = ["Explosive_Drill"]
+
+# Prospecting for Iron costs 1 Coal per call: farm Coal first below this stock.
+IRON_COAL_FLOOR = 25
+
+# If a mining resource is farmed for DLC_STALL_SECONDS (game seconds) without any gain,
+# skip it for DLC_STALL_COOLDOWN and work on something else.
+DLC_STALL_SECONDS = 1200
+DLC_STALL_COOLDOWN = 3600
+
+# Base stocks kept up while mining unlocks remain (mining is time away from the farm).
+DLC_CARROT_FLOOR = 1000000
+DLC_PUMPKIN_FLOOR = 500000
+DLC_GOLD_FLOOR = 100000
