@@ -7,9 +7,9 @@ treasure runs, Sunflower power farming, and Gold accumulation.
 
 ## Current Status
 
-Active development. The base-game bot is **unlock-driven** (`plant_decision()`: energy floor → steer to the next unlock's bottleneck → lowest-stock balance once everything is maxed) and runs **32-drone monoculture**; the gold/maze path is multi-drone (`MAZE_DRONES`, default 32). Companion farming exists but is default-OFF (measured ~19× slower).
+Active development. The base-game bot is **unlock-driven** (`plant_decision()`: energy floor → steer to the next unlock's bottleneck → lowest-stock balance once everything is maxed) and runs **32-drone monoculture**; the gold/maze path is multi-drone. Companion farming exists but is default-OFF (measured ~19× slower).
 
-The current project is a **"Miner Was Replaced" DLC mining module**: the DLC resources (Coal, Iron, Quartz, Rice, Mushroom, Dynamite, Bamboo) have been characterised with throwaway probes and their rates measured, but **no DLC support is in `main.py` yet** — the bot would stall on DLC unlocks until it is built. Explosive_Drill is on the agreed blocked list. Detail: `project-state.md` / `session-summary.md`.
+Support for the **"Miner Was Replaced" DLC** is built: the same steering now farms the mining resources. Current state and next steps are in `project-state.md`.
 
 ---
 
@@ -20,6 +20,9 @@ The current project is a **"Miner Was Replaced" DLC mining module**: the DLC res
 - **Prerequisite chain enforcement**: Each crop requires the previous tier's
   resources to be stocked above `MIN_PREREQ_STOCK` before advancing. Multiple
   prerequisites per crop are supported (e.g., Carrot requires both Hay and Wood).
+- **DLC mining**: one routine each for Block, Coal, Iron, Quartz, Rice, Bamboo,
+  Mushroom and Dynamite, chosen by the unlock steering through `dlc.py`. Only surface
+  Bamboo uses several drones. Explosive_Drill is deliberately never bought.
 - **Sunflower power farming**: Triggered when `Items.Power` drops below
   `MIN_POWER_STOCK`. Power doubles drone movement speed automatically. Parallelized
   across N drones via `farm_sunflower_strip()`.
@@ -71,7 +74,7 @@ The current project is a **"Miner Was Replaced" DLC mining module**: the DLC res
 
 ### Installation
 
-1. Copy `main.py` and `config.py` into the game's script directory (shown in-game).
+1. Copy `main.py`, `config.py`, `dlc.py` and the `mine_*.py` / `farm_*.py` files into the game's script directory (shown in-game), or use `sync_save.py --add`, then reload the save.
 2. Adjust `config.py` to match your current unlock level (see Configuration below).
 3. Run the script from inside the game.
 
@@ -113,12 +116,15 @@ The script runs indefinitely. Stop it from the game's interface.
 farmer/
 ├── main.py           — All bot logic; entry point is the bottom of the file
 ├── config.py         — User-tunable knobs (see table above)
+├── dlc.py            — DLC dispatch, prerequisites, unlock time estimates, stall watchdog
+├── mine_*.py, farm_*.py — One mining routine per DLC resource, plus shared helpers
+├── tests/            — Offline tests against a fake game API
 ├── gen_bench_main.py — Generates bench_main.py (a terminating twin of main) for the harness
 ├── bench.py          — In-game runner for the simulate() benchmark
 ├── original-main.py  — Backup of the pre-refactor version (reference only)
 ├── CLAUDE.md         — AI coding assistant instructions and full API reference
-├── docs/             — simulate-brief.md (harness design brief)
-├── .claude/skills/   — 13 project skills (bench, game-probe, throughput-ab, ship-change, …)
+├── docs/             — Design briefs and implementation plans
+├── .claude/skills/   — Project skills (bench, game-probe, throughput-ab, ship-change, …)
 ├── session-summary.md — Running log of development sessions
 └── project-state.md  — Current project snapshot and next steps
 ```
@@ -206,7 +212,7 @@ _Older sessions are summarized in `session-summary-archive.md`._
 
 ## Roadmap
 
-- **DLC mining module**: run the pending multi-drone Bamboo probe, design the parallel Bamboo farm, optionally probe a Dynamite minesweeper solver, then implement DLC support in `main.py` (mining dispatched before the 32-drone farm branch, retry loops for the random Coal/Mushroom/Dynamite strata, a time-based stall watchdog, runtime unlock enumeration, blocked list = Explosive_Drill).
+- **DLC mining module**: first live run, then tune the per-resource time estimates.
 - Fertilizer auto-trade (`trade(Items.Fertilizer)`) and pumpkin mega-pumpkin reliability — both low priority now.
 - Companion farming only becomes worthwhile via a **multi-drone (multi-strip) chain** or a much higher Polyculture level — revisit only if the throughput math flips (use `throughput-ab`).
 

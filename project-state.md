@@ -1,6 +1,6 @@
 # Project State — Farmer Bot
 
-Last updated: 2026-11-20
+Last updated: 2026-12-26
 
 ---
 
@@ -10,7 +10,7 @@ The bot is an **unlock-driven, set-and-forget** agent: it pours all effort into 
 the next upgrade needs, and only balances resources once the tech tree is fully maxed. It
 runs **32-drone monoculture** — the fast path. As of the 2026-06-19 session it was steering toward **Top_Hat** (live bottleneck Gold); the DLC memory notes record the base tree as fully maxed by 2026-11-12 (Top_Hat itself was not re-verified, and Gold now stands at ~24.4M). Polyculture keeps auto-leveling (now ×160).
 
-**DLC "mining module" — the active project (2026-11-12 → 2026-11-20; `main.py` / `config.py` UNTOUCHED by design).** Goal: extend the bot so `FOCUS_CROP=None` clears every *automatable* "Miner Was Replaced" DLC unlock unattended (brief approved via /interview + brief-reviewer; standing decision 2026-11-13: finish probing every resource before writing any bot code). All work so far is throwaway `probe.py` scripts (backups in `~/farmer-save-backups/`); verified mechanics and numbers live in the Claude memory notes `reference_mining_mechanics` and `project_mining_module_status`. Measured single-drone rates (game-seconds): **Coal 2.28/s** (Ore_Boost doubles coal per dig; 0.77/s without — the earlier 1.84 was a lucky 3-sample), **Iron 1.81/s** (Ore_Boost makes veins ~×1.5), **Quartz ~0.16/s**, **Rice ~10.8/s** (8 per clay tile at Rice L4), **Mushroom** +1 per same-type merge: 1.24/s hunting only, ~0.27/s with tile uncovering, ~0.16/s including the world search (stratum exists in only ~30% of worlds, 4–6 layers, depth varies z=-38…-72), **Dynamite** = a minesweeper puzzle (+1 per dud, a safe zero flood-fill clears ~190–300 tiles in ~17–33 s; est. ~10k per fully solved board), **Bamboo** L1 ~103 per plant (L2 and multi-drone not yet measured). Unlocks bought this stretch: Ore_Boost (single level) and Dynamite L1 (next level 400 Mushroom); Mushrooms L2 (600 Gold) and the cheap levels are deliberately not bought yet. **Blocked list (user-approved 2026-11-20): Explosive_Drill** (120,000 Mushroom + 12,000,000 Dynamite). Stock: Coal 823, Iron 132, Quartz 5, Block 5002, Mushroom 5, Gold ~24.4M, Rice 627, Bamboo 112, Dynamite 488. **Paused with probe B1 (multi-drone surface Bamboo + Bamboo L2) written, mock-tested and synced into the game but NOT run** — exact resume steps are in the memory note `project_mining_module_status`.
+**DLC mining module: built and committed (`793dfff`), NOT yet run live as `main.py` (2026-12-26).** New files: `dlc.py` (dispatch, prerequisites, time estimates, stall watchdog), `mine_common.py`, `mine_ore.py`, `farm_rice.py`, `farm_bamboo.py`, `mine_mushroom.py`, `mine_dynamite.py`, `tests/` (62 offline tests against a fake game API). Checked three ways: offline tests, in-game `bench` (PASS), and a live probe calling each routine through `dlc.run`: Block +100 in 24 game-s, Coal +242/59, Iron +28/17, Quartz +45/133, Rice +512/53 and +528/53, **Bamboo on 32 drones +150,582/29** (~294 per plant, 1,024 Rice), Mushroom +59 on the 4th world, Dynamite +255/47. Stock after that probe: Rice 99, Bamboo 230,012, Coal 1,075, Iron 312, Quartz 124, Block 5,102, Mushroom 64, Dynamite 744, Power 3,125. The files are in the game's Save0. **Blocked list: Explosive_Drill.**
 
 **Previous session (2026-06-19)** parallelized the slow gold/maze path and started knocking out **game
 achievements** (Achievements/Leaderboards are the new post-tree goal). Gold farming went
@@ -27,10 +27,11 @@ captured as the new `achievement-hunter` skill.
 - **Unlock steering** (`get_next_unlock()`): finds the next non-maxed unlock and the
   single resource it's most short of (bottleneck), and farms *only* that until the
   unlock is affordable — dynamic for any resource (Bone→snake, Gold→maze/pumpkin-for-
-  substance, crops→`check_stock`), shifting the bottleneck as each fills. No throttling
-  or balancing while unlocks remain.
+  substance, crops→`check_stock`, mining→`dlc.run`), shifting the bottleneck as each fills.
+  No throttling or balancing while unlocks remain. Since 2026-12-25 "next unlock" means the
+  one needing the least estimated farming time (`dlc.RATES`), not the smallest raw shortfall.
 - **`auto_unlocks()`**: buys ANY unlock whose full `get_cost()` is affordable
-  (`can_afford`, multi-resource aware) — fixed the old single-payment assumption that
+  (`can_afford`, multi-resource aware; skips `DLC_BLOCKED`) — fixed the old single-payment assumption that
   stranded Polyculture.
 - **Bones** (`farm_bones()`): apple-targeted snake — counts apples via `measure()` on
   the safe Hamiltonian cycle and cashes out at exactly `BONES_TARGET_TAIL` (default 900
@@ -53,9 +54,9 @@ captured as the new `achievement-hunter` skill.
   auto-routing), correct, and **committed but default OFF**. Measured ~19× slower than
   monoculture (single-drone can't beat 32-drone parallelism even at ×160); kept for the
   verified mechanic / a possible future multi-drone rebuild. NOT in use.
-- **Tooling**: `simulate()` no-starvation bench harness; 13 project skills (see below).
+- **Tooling**: `simulate()` no-starvation bench harness; offline tests (`python3 -m unittest discover -s tests`); project skills (see below).
 
-**In progress:** the DLC mining module above (probe phase; B1 Bamboo run next). The June "grind Top_Hat" item is stale — see the first paragraph.
+**In progress:** first live run of the mining module. A probe that prices every remaining unlock level is in place (`probe.py` + `probe_target_a.py`, both gitignored) and has not been run.
 
 **Broken / not done:**
 - **Pumpkin giant-merge** not optimized — dead pumpkins are now cleared, but the per-tile
@@ -68,11 +69,11 @@ captured as the new `achievement-hunter` skill.
 ## Current Goals
 
 ### Short-term (next 1–3 sessions)
-1. **Run probe B1** (multi-drone surface Bamboo + Bamboo L2 yield) and design the parallel Bamboo farm — Bamboo gates Mining L5, Petrified L2, Special_Soils, Debug_Place, Pyramid, Treasure_Map and the Leaderboard.
-2. Optional **probe D2** (full minesweeper solve of a Dynamite board: deduction rules, edge wrapping, cash-out by hitting a known live block) — only the Underground_Leaderboard's 20,000 Dynamite needs it.
-3. **Ask before buying** the cheap levels (Iron L4 {Coal 450}, Rice L5 {Block 2000}, Coal L3 {Rice 1000}, Quartz L2 {Iron 200}, Bamboo L3 {Rice 800}, Mushrooms L2 {Gold 600}, Dynamite L2 {Mushroom 400}) — Mushrooms/Dynamite L2 yield effects are untested.
-4. **Then implement DLC support in `main.py`**: dispatch mining BEFORE the 32-drone `farm_grid` branch, retry loops for the random Coal/Mushroom/Dynamite strata, a time-based stall watchdog, runtime unlock enumeration, the blocked list (Explosive_Drill), base-stock floors; verify with /syntax-check, /bench, /live-verify, /unlock-status, commit via /ship-change.
-5. Carried over (base game, low priority now that Gold ≈ 24M, Weird_Substance ≈ 55M, Fertilizer ≈ 120k): `trade(Items.Fertilizer)` auto-trade; pumpkin giant-merge take 2.
+1. **Run `probe`** (cost probe): it buys every remaining level inside `simulate()` and prints `COST|unlock|level|cost`; the real farm is untouched.
+2. **First live run of `main.py`**, then `/live-verify` and `/unlock-status`; watch the output for `DLC STALL`.
+3. Tune `dlc.RATES` from longer runs (live samples so far: Quartz ~0.34/s, Mushroom ~0.26/s, Dynamite ~5.4/s, each from a single probe).
+4. Optional probe D2 (Dynamite deduction solver), only if the Leaderboard's Dynamite is too slow with safe digs.
+5. Carried over (low priority): `trade(Items.Fertilizer)` auto-trade; pumpkin giant-merge take 2.
 
 ### Long-term
 - Fully hands-off completion of the tech tree with no manual levers, then steady-state balance forever.
@@ -86,6 +87,10 @@ captured as the new `achievement-hunter` skill.
 
 | Date | Decision | Rationale |
 |---|---|---|
+| 2026-12-25 | Rank unlocks by estimated farming time, not raw shortfall | Rates differ ~1000×; the review's simulation had the bot on Mushroom for 91 of 100 game-hours while quick Bamboo unlocks waited |
+| 2026-12-25 | Surface Bamboo uses 32 drones (user's choice over a recommended 4) | Verified live: 512 plants, ~5,100 Bamboo/game-s vs 737 on 4 drones. Each drone farms half a column pair (16 rows) |
+| 2026-12-25 | Built as shared helpers first, then five parallel agents for the resource files, then one reviewer | The five routines do not depend on each other |
+| 2026-12-25 | The bot buys every affordable DLC level, unattended | That is the approved goal; the user was told before the build. Replaces the probe-phase "ask before buying cheap levels" |
 | 2026-11-20 | Explosive_Drill (120k Mushroom + 12M Dynamite) goes on the blocked list | Its Mushroom cost alone is >= 27–111 game-h single-drone (<= ~3,072 merges per stratum world, so >= 40 worlds); user approved after seeing the measured rates |
 | 2026-11-20 | Parallelize surface Bamboo across the existing 32-drone column split; "no multi-drone mining" stays for underground work only | Bamboo is a surface crop and gates the most unlocks (252k+ Bamboo); single drone ~12 game-h for the Leaderboard alone, 32 drones ~25 game-min |
 | 2026-11-20 | Buy Dynamite L1 (4,000 Gold + 80 Mushroom), then probe it | Dynamite gates the Leaderboard (20k) and Explosive_Drill; its production mechanic was unknown until bought (docs page unlocks with it). Gold was already ~24.4M, so no maze step was needed |
@@ -111,9 +116,11 @@ captured as the new `achievement-hunter` skill.
 
 ## Known Issues / Tech Debt
 
-- **`main.py` has no DLC support** — with `FOCUS_CROP=None` the unlock steering meets DLC costs in unmapped resources (Block/Coal/Iron/Quartz/Mushroom/Rice/Bamboo/Dynamite) and would stall until the mining module is built.
-- **DLC strata are random per world**: Mushroom stratum in ~30% of worlds (retry loop ~4 tries x ~30 game-s), Coal sheets in ~30–50% of scans, Dynamite stratum depth varies (-62 / -205 seen); the bot needs clear()/pit/check retry loops and a time-based (not loop-count) stall watchdog.
-- **Unverified/unwritten**: Bamboo L2 effect and multi-drone Bamboo behaviour (probe B1 pending); Mushrooms L2 / Dynamite L2 yield effects; a Dynamite board solver (edge wrapping of `measure()` untested); whether Mushroom tile types really drift over tens of seconds.
+- **Mining module unproven in `main.py`** — only the routines ran live, one at a time. The first loops buy several levels at once (the in-sandbox bench bought Pyramid ×5, Mushrooms ×4, Mining ×3, and Rice, Petrified_Pumpkins, Treasure_Map ×2), so the Bamboo spend is well above one level each and not yet priced.
+- **Effect of Pyramid / Treasure_Map / Special_Soils on the underground is unknown** — the live probe ran without them. Routines are capped and leave if the ground looks wrong; add names to `DLC_BLOCKED` to hold a purchase.
+- **`ship-change` skill hardcodes an old Co-Authored-By model name**; `.gitignore` lacks `.env` / `*.pem` / `*.key` (informational, no secrets in the repo).
+- **DLC strata are random per world**: Mushroom stratum in ~30% of worlds (retry loop ~4 tries x ~30 game-s), Coal sheets in ~30–50% of scans, Dynamite stratum depth varies (-62 / -205 seen); handled by one attempt per call plus the time-based stall watchdog in `dlc.py`.
+- **Unverified**: Mushrooms L2 / Dynamite L2 yield effects; Dynamite `measure()` edge wrapping (no solver written).
 - **Probe tooling pitfalls**: the output watcher's quiet-period fallback must be >= 450 s (the game can run slow in real time, one 150 s fallback fired early); the user sometimes re-runs the loaded probe between steps, so check `output.txt` contents/mtime before assuming a result is yours; keep probe top-level names distinct from function locals (an earlier probe died silently otherwise).
 - **No fertilizer auto-trade** — weird substance (→ Gold) only regenerates from spending
   the fertilizer stockpile (~1.54M); no `trade()` exists anywhere, so if fertilizer hits
@@ -142,12 +149,11 @@ captured as the new `achievement-hunter` skill.
 
 ## Next Steps
 
-**Session 2026-11-20 next steps:**
-1. **Resume at probe B1**: confirm the game is up and the live bot is stopped, check `head -1 probe.py` says probe B1 (else `cp ~/farmer-save-backups/probe-B1-bamboo-multidrone.py probe.py`), arm the output-watcher (sentinel `BAMBOO_B1_DONE`, settle >= 450 s), have the user run `probe`, then read EXP A (Bamboo L2 fruit pattern/cap/yield vs L1's ~103 per plant), EXP B (single-drone Bamboo/game-s on a 16-plant lane), EXP C1/C2 (4 and 16 spawned drones: scaling and Power before/after).
-2. Design the parallel Bamboo farm from B1's result (plant column + free lane per drone, pluck until capped, harvest, replant).
-3. Optional probe D2 (Dynamite minesweeper solve) for the Leaderboard's 20,000 Dynamite; ask before buying the cheap levels listed under Goals.
-4. Then build the DLC support in `main.py` and verify per the brief (blocked list = Explosive_Drill).
-5. Carried over: `trade(Items.Fertilizer)` auto-trade and pumpkin giant-merge take 2 (both low priority now); achievements/Leaderboards remain the post-tree goal.
+**Session 2026-12-26 next steps:**
+1. Stop the live bot and run `probe` in-game (cost probe, sentinel `COSTS_DONE`). If it was overwritten, copies are in `~/farmer-save-backups/` (`output-watcher` can pick up the result).
+2. Report the total spend per resource and a time estimate from it. If any level costs an item the bot cannot farm, decide whether it goes on the blocked list.
+3. Start `main`; it will grow sunflowers first if Power is under 5,000. Then `/live-verify`, and later `/unlock-status` (only Explosive_Drill and unfinished grinds should remain).
+4. Carried over: fertilizer auto-trade, pumpkin giant-merge take 2, achievements/Leaderboards as the post-tree goal.
 
 ---
 
@@ -159,6 +165,7 @@ captured as the new `achievement-hunter` skill.
 wiki/probe → memory), `diagnose-behavior` (trace `plant_decision`), `unlock-status` (dump
 unlock progress), `live-verify` (restart + confirm a change took), `throughput-ab` (measure
 wall-clock resources/sec to A/B two strategies), and new this session: **`achievement-hunter`**
-(force a game achievement via a self-contained `probe.py` script + confirm the popup).
+(force a game achievement via a self-contained `probe.py` script + confirm the popup), plus
+`secret-scan` (tree + history).
 `throughput-ab` + `output-watcher` were hardened with the power-confound and stale-variant
 (BOOT-marker gating) gotchas.
